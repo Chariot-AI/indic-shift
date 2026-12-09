@@ -73,7 +73,7 @@ the text starts with a space, or with a letter or mark of a script that separate
 digit, punctuation, a symbol or emoji, a line break or a tab, or with Thai, Lao, Khmer, Chinese or
 Japanese characters. `decode()` removes exactly that one space, so the round trip is exact.
 
-| text | space added | BPE sees (◌ = Indic Shift symbol) | tokens (262K) |
+| text | space added | BPE sees (`⟨…⟩` = one Indic Shift symbol) | tokens (262K) |
 |---|---|---|---|
 | `Hello` | yes | `␠Hello` | `␠Hello` |
 | `␠Hello` | yes | `␠␠Hello` | `␠` `␠Hello` |
@@ -81,10 +81,13 @@ Japanese characters. `decode()` removes exactly that one space, so the round tri
 | `日本語` | no | `日本語` | `日本語` |
 | `ภาษาไทย` | no | `ภาษาไทย` | `ภาษาไทย` |
 | `한국어` | yes | `␠한국어` | `␠한국어` |
-| `தமிழ்` | yes | `␠◌◌◌◌◌◌` | `␠◌◌◌◌◌◌` |
-| `{"a": 1}` | no | `{"a":␠◌}` | `{"` `a` `":` `␠◌` `}` |
+| `தமிழ்` | yes | `␠⟨Taml⟩⟨TA⟩⟨MA⟩⟨I⟩⟨LLLA⟩⟨VIRAMA⟩` | `␠⟨Taml⟩⟨TA⟩⟨MA⟩⟨I⟩⟨LLLA⟩⟨VIRAMA⟩` (one token) |
+| `{"a": 1}` | no | `{"a":␠⟨1⟩}` | `{"` `a` `":` `␠⟨1⟩` `}` |
 | `\nx` | no | `\nx` | `\n` `x` |
 | (empty) | no | (empty) | (none) |
+
+`⟨Taml⟩` is the Tamil script marker, `⟨TA⟩` … `⟨VIRAMA⟩` are the letter symbols shared by all Brahmic
+scripts, and `⟨1⟩` is the shared digit symbol for one. `indic-shift inspect "<text>"` shows them for any text.
 
 What follows from the rule:
 
