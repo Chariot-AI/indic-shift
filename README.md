@@ -3,6 +3,9 @@
 An Indic-first byte-level BPE tokenizer with exact, reversible script sharing. Two vocabulary sizes:
 262K and 131K.
 
+Read the announcement: [Indic Shift: One Vocabulary for India's Languages](https://chariot.in/news/indic-shift/).
+Built by [Chariot](https://chariot.in/).
+
 ```python
 import indic_shift
 

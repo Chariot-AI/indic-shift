@@ -50,6 +50,8 @@ Homepage = "https://github.com/Chariot-AI/indic-shift"
 Source = "https://github.com/Chariot-AI/indic-shift"
 Issues = "https://github.com/Chariot-AI/indic-shift/issues"
 Changelog = "https://github.com/Chariot-AI/indic-shift/blob/main/CHANGELOG.md"
+Blog = "https://chariot.in/news/indic-shift/"
+Website = "https://chariot.in/"
 
 [project.scripts]
 indic-shift = "indic_shift.__main__:main"
