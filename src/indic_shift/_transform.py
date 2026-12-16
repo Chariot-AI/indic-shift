@@ -116,7 +116,7 @@ class Transform:
         self._enc_initial = tuple(enc_initial)
         self._dec_initial = tuple(dec_initial)
         self._enc_re = re.compile(_char_class(enc) + "+")
-        self._dec_re = re.compile(_char_class(dec))
+        self._dec_re = re.compile(_char_class(dec) + "+")
 
         ls = data["leading_space"]
         ranges = [(_cp(a), _cp(b)) for a, b in ls["letter_mark_ranges"]]
@@ -237,54 +237,55 @@ class _WireDecoder:
             text = self._pending + text
             self._pending = ""
         dec = t._dec
+        dec_initial = t._dec_initial
         state = self._state
         nibble_value = t._nibble_value
-        search = t._dec_re.search
         out: list[str] = []
         append = out.append
-        n = len(text)
         pos = 0
-        while pos < n:
-            m = search(text, pos)
-            if m is None:
-                append(text[pos:])
-                break
-            i = m.start()
-            if i > pos:
-                append(text[pos:i])
-            kind, fi, payload = dec[text[i]]
-            pos = i + 1
-            if kind == _ATOM:
-                rendered = payload.get(state[fi])
-                if rendered is None:
-                    rendered = self._bad(f"symbol U+{ord(text[i]):04X} has no rendering in this state")
-                append(rendered)
-            elif kind == _MARKER:
-                state[fi] = payload
-            elif kind == _NEUTRAL:
-                append(payload)
-                state[fi] = t._dec_initial[fi]
-            elif kind == _ESCAPE:
-                payload_chars = text[i + 1 : i + 7]
-                k = 0
-                while k < len(payload_chars) and payload_chars[k] in nibble_value:
-                    k += 1
-                if k == 6:
-                    value = 0
-                    for c in payload_chars:
-                        value = value * 16 + nibble_value[c]
-                    if t._escaped_lo <= value <= t._escaped_hi:
-                        append(chr(value))
+        for m in t._dec_re.finditer(text):
+            start, end = m.span()
+            if start > pos:
+                append(text[pos:start])
+            i = start
+            while i < end:
+                ch = text[i]
+                kind, fi, payload = dec[ch]
+                i += 1
+                if kind == _ATOM:
+                    rendered = payload.get(state[fi])
+                    if rendered is None:
+                        rendered = self._bad(f"symbol U+{ord(ch):04X} has no rendering in this state")
+                    append(rendered)
+                elif kind == _MARKER:
+                    state[fi] = payload
+                elif kind == _NEUTRAL:
+                    append(payload)
+                    state[fi] = dec_initial[fi]
+                elif kind == _ESCAPE:
+                    payload_chars = text[i : i + 6]
+                    k = 0
+                    while k < len(payload_chars) and payload_chars[k] in nibble_value:
+                        k += 1
+                    if k == 6:
+                        value = 0
+                        for c in payload_chars:
+                            value = value * 16 + nibble_value[c]
+                        if t._escaped_lo <= value <= t._escaped_hi:
+                            append(chr(value))
+                        else:
+                            append(self._bad("escaped value outside the private-use range"))
+                        i += 6
+                    elif k == len(payload_chars) and not final:
+                        self._pending = text[i - 1 :]
+                        return "".join(out)
                     else:
-                        append(self._bad("escaped value outside the private-use range"))
-                    pos = i + 7
-                elif k == len(payload_chars) and not final:
-                    self._pending = text[i:]
-                    break
+                        append(self._bad("truncated escape sequence"))
                 else:
-                    append(self._bad("truncated escape sequence"))
-            else:
-                append(self._bad(f"unexpected symbol U+{ord(text[i]):04X}"))
-        if final and self._pending:  # pragma: no cover - cannot happen: final never defers
-            raise AssertionError("pending data after final chunk")
+                    append(self._bad(f"unexpected symbol U+{ord(ch):04X}"))
+            pos = end
+        if pos == 0:
+            return text
+        if pos < len(text):
+            append(text[pos:])
         return "".join(out)
