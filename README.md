@@ -29,6 +29,14 @@ It covers all of Unicode (byte-level, so there are no unknown tokens) and is bui
 languages of India, English and code. Scripts that share letter symbols: Devanagari,
 Bengali-Assamese, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam and Meetei Mayek.
 
+## Optional native acceleration
+
+Install from source with `python -m pip install . ./native` (C++17 compiler and Python
+headers required). `load('262k').backend` and `.bpe_backend` report the selected engines.
+This accelerates transforms and decoding in C++ and runs the unchanged BPE vocabulary
+through tiktoken. The default install retains the Python/HF path. See
+[native/README.md](native/README.md) for controls, fallbacks and memory tradeoffs.
+
 ## Install
 
 ```bash

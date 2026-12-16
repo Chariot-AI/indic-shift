@@ -62,6 +62,7 @@ packages = ["src/indic_shift"]
 [tool.hatch.build.targets.sdist]
 include = [
   "/src",
+  "/native",
   "/tests",
   "/tools",
   "/examples",

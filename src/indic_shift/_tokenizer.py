@@ -10,9 +10,18 @@ from collections.abc import Iterable, Sequence
 from functools import cache, lru_cache
 from importlib.resources import files
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ._fast_bpe import FastBPE
 
 from . import _registry
 from ._transform import _ERRORS, Transform, _WireDecoder
+
+try:
+    from _indic_shift_native import NativeByteTable as _NativeByteTable
+except ImportError:
+    _NativeByteTable = None
 
 __all__ = ["IntegrityError", "StreamDecoder", "Tokenizer", "available", "data_path", "load"]
 
@@ -112,6 +121,12 @@ class Tokenizer:
         self._first = _registry.FIRST_TOKEN_ID
         self._bytes: list[bytes] | None = None
         self._lock = threading.Lock()
+        self._native_bytes = None
+        self._fast_bpe: FastBPE | None = None
+        if self._transform._native is not None:
+            from ._fast_bpe import load_fast_bpe
+
+            self._fast_bpe = load_fast_bpe(tokenizer_json)
 
     def __repr__(self) -> str:
         return f"<indic_shift.Tokenizer {self._name!r} vocab_size={self._vocab_size}>"
@@ -134,11 +149,17 @@ class Tokenizer:
     # ---- encode --------------------------------------------------------------------------------
     def encode(self, text: str) -> list[int]:
         """Token ids of ``text``, encoded as one text run. No ids are added at the start or end."""
-        return self._bpe.encode(self._transform.encode(text), add_special_tokens=False).ids
+        wire = self._transform.encode(text)
+        if self._fast_bpe is not None:
+            return self._fast_bpe.encode(wire)
+        return self._bpe.encode(wire, add_special_tokens=False).ids
 
     def encode_batch(self, texts: Sequence[str]) -> list[list[int]]:
         """``[encode(t) for t in texts]``; the BPE step runs in parallel threads."""
-        wires = [self._transform.encode(t) for t in texts]
+        native = self._transform._native
+        wires = native.encode_batch(texts) if native is not None else [self._transform.encode(t) for t in texts]
+        if self._fast_bpe is not None:
+            return self._fast_bpe.encode_batch(wires)
         fast = getattr(self._bpe, "encode_batch_fast", None)
         encodings = (fast or self._bpe.encode_batch)(wires, add_special_tokens=False)
         return [e.ids for e in encodings]
@@ -163,8 +184,39 @@ class Tokenizer:
                     self._bytes = table
         return table
 
+    def _native_table(self):
+        if self._transform._native is None or _NativeByteTable is None:
+            return None
+        table = self._native_bytes
+        if table is None:
+            with self._lock:
+                if self._native_bytes is None:
+                    self._native_bytes = _NativeByteTable(
+                        self._bpe.get_vocab(with_added_tokens=False),
+                        self._vocab_size,
+                        self._first,
+                        self._name,
+                    )
+                table = self._native_bytes
+        return table
+
+    @property
+    def backend(self) -> str:
+        """Active hot-path implementation; vocabulary and IDs are identical."""
+        return "native" if self._transform._native is not None else "python"
+
+    @property
+    def bpe_backend(self) -> str:
+        """Active BPE engine; both use the same verified vocabulary and IDs."""
+        return "tiktoken" if self._fast_bpe is not None else "tokenizers"
+
     def _id_bytes(self, ids: Iterable[int], errors: str) -> bytes:
         """Concatenated token bytes; reserved ids -> error or the UTF-8 of U+FFFD."""
+        native = self._native_table()
+        if native is not None:
+            result = native.id_bytes(ids, errors)
+            if result is not None:
+                return result
         table = self._table()
         ids = list(ids)
         if not ids:
@@ -201,6 +253,12 @@ class Tokenizer:
 
     def decode_batch(self, batch: Iterable[Iterable[int]], *, errors: str = "replace") -> list[str]:
         """``[decode(ids) for ids in batch]``."""
+        if errors == "replace":
+            native = self._native_table()
+            if native is not None:
+                result = native.decode_batch(batch, self._transform._native, errors)
+                if result is not None:
+                    return result
         return [self.decode(ids, errors=errors) for ids in batch]
 
     def stream_decoder(self, *, errors: str = "replace") -> StreamDecoder:
