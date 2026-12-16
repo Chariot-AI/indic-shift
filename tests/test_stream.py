@@ -98,3 +98,17 @@ def test_strict_stream_raises_on_truncated_character(tok262):
     dec.feed(ids[:-1])
     with pytest.raises(ValueError):
         dec.flush()
+
+
+def test_stream_step_errors(tok262):
+    dec = tok262.stream_decoder()
+    assert dec.step(0) + dec.flush() == "\ufffd"
+    strict = tok262.stream_decoder(errors="strict")
+    with pytest.raises(ValueError, match="reserved"):
+        strict.step(255)
+    with pytest.raises(ValueError, match="out of range"):
+        dec.step(-1)
+    with pytest.raises(ValueError, match="out of range"):
+        dec.step(tok262.vocab_size)
+    with pytest.raises(TypeError, match="integers"):
+        dec.step("a")  # type: ignore[arg-type]

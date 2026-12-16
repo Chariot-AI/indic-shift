@@ -165,7 +165,7 @@ class Tokenizer:
 
     def _id_bytes(self, ids: Iterable[int], errors: str) -> bytes:
         """Concatenated token bytes; reserved ids -> error or the UTF-8 of U+FFFD."""
-        table = self._table()
+        table = self._bytes or self._table()
         ids = list(ids)
         if not ids:
             return b""
@@ -186,6 +186,20 @@ class Tokenizer:
             else:
                 parts.append(table[i])
         return b"".join(parts)
+
+    def _one_id_bytes(self, token_id: int, errors: str) -> bytes:
+        """Bytes for a single token id (allocation-free fast path for :meth:`StreamDecoder.step`)."""
+        table = self._bytes or self._table()
+        try:
+            if self._first <= token_id < self._vocab_size:
+                return table[token_id]
+        except TypeError:
+            raise TypeError("token ids must be integers") from None
+        if not 0 <= token_id < self._vocab_size:
+            raise ValueError(f"token id {token_id} is out of range for {self._name} (0..{self._vocab_size - 1})")
+        if errors == "strict":
+            raise ValueError(f"token id {token_id} is a reserved id; encode() never produces ids below {self._first}")
+        return _UTF8_REPLACEMENT
 
     def decode(self, ids: Iterable[int], *, errors: str = "replace") -> str:
         """Text of ``ids``, decoded as one text run (the inverse of :meth:`encode`).
@@ -248,7 +262,7 @@ class StreamDecoder:
 
     def step(self, token_id: int) -> str:
         """Add one id; return the text that became final."""
-        return self._emit(self._utf8.decode(self._tok._id_bytes((token_id,), self._errors)), False)
+        return self._emit(self._utf8.decode(self._tok._one_id_bytes(token_id, self._errors)), False)
 
     def feed(self, ids: Iterable[int]) -> str:
         """Add several ids; return the text that became final."""
