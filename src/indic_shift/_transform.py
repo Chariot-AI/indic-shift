@@ -6,7 +6,13 @@ transform is identical on every Python version.
 
 from __future__ import annotations
 
+import os
 import re
+
+try:
+    from _indic_shift_native import NativeTransform as _NativeTransform
+except ImportError:
+    _NativeTransform = None
 from bisect import bisect_right
 from collections.abc import Iterable
 from typing import Any
@@ -123,6 +129,11 @@ class Transform:
         self._lm_starts = [a for a, _ in ranges]
         self._lm_ends = [b for _, b in ranges]
         self._nospace = tuple((_cp(a), _cp(b)) for a, b, _ in ls["nospace_ranges"])
+        self._native = (
+            _NativeTransform(self)
+            if _NativeTransform is not None and not os.environ.get("INDIC_SHIFT_DISABLE_NATIVE")
+            else None
+        )
 
     @staticmethod
     def _add_symbol(dec: dict, ch: str, entry: tuple) -> None:
@@ -156,6 +167,8 @@ class Transform:
 
     def encode(self, text: str) -> str:
         """Text -> wire for one text run (leading-space rule included)."""
+        if self._native is not None:
+            return self._native.encode(text)
         body = self._escape_re.sub(self._escape_one, text) if self._escape_re.search(text) else text
         out: list[str] = [" "] if self.leading_space(text) else []
         append = out.append
@@ -183,6 +196,8 @@ class Transform:
     # ---- decode --------------------------------------------------------------------------------
     def decode(self, wire: str, errors: str = "strict") -> str:
         """Wire -> text for one text run: drop one leading U+0020, then invert the transform."""
+        if self._native is not None:
+            return self._native.decode(wire, errors)
         if wire.startswith(" "):
             wire = wire[1:]
         dec = _WireDecoder(self, errors)
@@ -216,7 +231,7 @@ class _WireDecoder:
     the same text as feeding it at once.
     """
 
-    __slots__ = ("_pending", "_state", "_strict", "_t")
+    __slots__ = ("_native_decoder", "_pending", "_state", "_strict", "_t")
 
     def __init__(self, transform: Transform, errors: str = "strict") -> None:
         if errors not in _ERRORS:
@@ -225,6 +240,7 @@ class _WireDecoder:
         self._state = list(transform._dec_initial)
         self._pending = ""
         self._strict = errors == "strict"
+        self._native_decoder = transform._native.decoder(errors) if transform._native is not None else None
 
     def _bad(self, what: str) -> str:
         if self._strict:
@@ -232,6 +248,8 @@ class _WireDecoder:
         return _REPLACEMENT
 
     def feed(self, text: str, final: bool = False) -> str:
+        if self._native_decoder is not None:
+            return self._native_decoder.feed(text, final)
         t = self._t
         if self._pending:
             text = self._pending + text

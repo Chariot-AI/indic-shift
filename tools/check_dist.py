@@ -19,6 +19,7 @@ WHEEL_FILES = {
     "indic_shift/__init__.py",
     "indic_shift/__main__.py",
     "indic_shift/_registry.py",
+    "indic_shift/_fast_bpe.py",
     "indic_shift/_tokenizer.py",
     "indic_shift/_transform.py",
     "indic_shift/hf.py",
@@ -38,6 +39,8 @@ SDIST_REQUIRED = {
     "src/indic_shift/_transform.py",
     "tests/golden/golden.jsonl",
     "tools/build_transform.py",
+    "native/native.cpp",
+    "native/setup.py",
 }
 
 
